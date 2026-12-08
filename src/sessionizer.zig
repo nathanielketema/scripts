@@ -31,14 +31,8 @@ pub fn main(init: std.process.Init) !void {
             fatal("error: couldn't find home path\n", .{}),
     };
 
-    // Won't work for file names with spaces!
     const selected_path = try select_path(ctx, args.next());
     try sessionize(ctx, selected_path);
-}
-
-fn fatal(comptime fmt: []const u8, args: anytype) noreturn {
-    std.debug.print(fmt, args);
-    std.process.exit(1);
 }
 
 fn select_path(ctx: Context, arg: ?[]const u8) ![]const u8 {
@@ -60,37 +54,73 @@ fn select_path(ctx: Context, arg: ?[]const u8) ![]const u8 {
 }
 
 fn sessionize(ctx: Context, selected_path: []const u8) !void {
-    const tmux_running = try ctx.shell.run("pgrep tmux", .{});
-    if (tmux_running.term.exited != 0) fatal("{s}\n", .{tmux_running.stderr});
+    const inside_tmux = env_set(ctx, "TMUX");
+    const inside_rex = env_set(ctx, "REX_BLOCK") or env_set(ctx, "REX_SESSION");
 
-    const session_name = try std.mem.replaceOwned(
-        u8,
-        ctx.arena,
-        Io.Dir.path.basename(selected_path),
-        ".",
-        "_",
-    );
+    // A tmux pane nested inside Rex inherits the Rex environment.
+    if (!inside_tmux and inside_rex) return sessionize_rex(ctx, selected_path);
+    try sessionize_tmux(ctx, selected_path, inside_tmux);
+}
 
-    if (ctx.env.get("TMUX") == null or tmux_running.stdout.len == 0) {
-        const result = try ctx.shell.run(
-            "tmux new-session -s {s} -c {s}",
-            .{ session_name, selected_path },
-        );
-        if (result.term.exited != 0) fatal("{s}\n", .{result.stderr});
+fn env_set(ctx: Context, key: []const u8) bool {
+    return if (ctx.env.get(key)) |value| value.len != 0 else false;
+}
+
+fn sessionize_tmux(ctx: Context, path: []const u8, inside_tmux: bool) !void {
+    const basename = Io.Dir.path.basename(path);
+    const name = try std.mem.replaceOwned(u8, ctx.arena, basename, ".", "_");
+
+    if (!inside_tmux) {
+        var child = try process.spawn(ctx.io, .{
+            .argv = &.{ "tmux", "new-session", "-s", name, "-c", path },
+        });
+        const term = try child.wait(ctx.io);
+        if (term != .exited or term.exited != 0) fatal("tmux new-session failed\n", .{});
         return;
     }
 
-    const session_check = try ctx.shell.run("tmux has-session -t={s}", .{session_name});
-    if (session_check.term.exited != 0) {
-        const result = try ctx.shell.run(
-            "tmux new-session -ds {s} -c {s}",
-            .{ session_name, selected_path },
-        );
-        if (result.term.exited != 0) fatal("{s}\n", .{result.stderr});
+    const target = try ctx.arena.print("={s}", .{name});
+    const check = try ctx.shell.run_raw(&.{ "tmux", "has-session", "-t", target });
+    if (check.term != .exited or check.term.exited != 0) {
+        _ = try run_checked(ctx, &.{ "tmux", "new-session", "-ds", name, "-c", path });
     }
 
-    const client_switch = try ctx.shell.run("tmux switch-client -t {s}", .{session_name});
-    if (client_switch.term.exited != 0) fatal("{s}\n", .{client_switch.stderr});
+    _ = try run_checked(ctx, &.{ "tmux", "switch-client", "-t", target });
+}
+
+const Session = struct {
+    session_id: []const u8,
+    label: ?[]const u8 = null,
+};
+
+fn sessionize_rex(ctx: Context, selected_path: []const u8) !void {
+    const path = try Io.Dir.realPathFileAlloc(.cwd(), ctx.io, selected_path, ctx.arena);
+    const name = Io.Dir.path.basename(path);
+    const listed = try run_checked(ctx, &.{ "rex", "api", "call", "session.list" });
+    const parsed = try std.json.parseFromSlice(
+        struct { sessions: []Session },
+        ctx.arena,
+        listed,
+        .{ .ignore_unknown_fields = true },
+    );
+
+    const id = for (parsed.value.sessions) |session| {
+        const label = session.label orelse continue;
+        if (std.mem.eql(u8, label, name)) break session.session_id;
+    } else blk: {
+        const created = try run_checked(ctx, &.{ "rex", "session", "new", "--cwd", path, name });
+        break :blk std.mem.trim(u8, created, " \t\r\n");
+    };
+    if (id.len == 0) fatal("Rex returned an empty session ID\n", .{});
+
+    const arg = try ctx.arena.print("session-id={s}", .{id});
+    _ = try run_checked(ctx, &.{ "rex", "do", "session.select", arg });
+}
+
+fn run_checked(ctx: Context, argv: []const []const u8) ![]const u8 {
+    const result = try ctx.shell.run_raw(argv);
+    if (result.term != .exited or result.term.exited != 0) fatal("{s}\n", .{result.stderr});
+    return result.stdout;
 }
 
 fn home(ctx: Context, path: []const u8) []const u8 {
@@ -147,6 +177,7 @@ fn create_new_directory_and_return_selected(ctx: Context, query: []const u8) ![]
             repo_name,
         });
 
+        // The shell helper splits on spaces.
         _ = try ctx.shell.run("git clone {s} {s}", .{ query_trimmed, path_target });
         return path_target;
     }
@@ -158,4 +189,9 @@ fn create_new_directory_and_return_selected(ctx: Context, query: []const u8) ![]
 
     try Io.Dir.createDirPath(.cwd(), ctx.io, path_new);
     return path_new;
+}
+
+fn fatal(comptime fmt: []const u8, args: anytype) noreturn {
+    std.debug.print(fmt, args);
+    std.process.exit(1);
 }
