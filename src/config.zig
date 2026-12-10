@@ -124,7 +124,7 @@ const Config = struct {
         const dir_home = try config.cwd.openDir(config.io, config.path_home, .{});
         defer dir_home.close(config.io);
 
-        try dir_home.createDirPath(config.io, "cloned");
+        try dir_home.createDirPath(config.io, "source");
         try dir_home.createDirPath(config.io, "personal");
         try dir_home.createDirPath(config.io, "misc");
         try dir_home.createDirPath(config.io, "school");

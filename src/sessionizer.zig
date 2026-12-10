@@ -136,7 +136,7 @@ fn select_directory(ctx: Context) []const u8 {
         home(ctx, "school/dsu/4-fall-2026/"),
         home(ctx, "work/"),
         home(ctx, "misc/"),
-        home(ctx, "cloned/"),
+        home(ctx, "source/"),
         "-mindepth",
         "1",
         "-maxdepth",
@@ -152,7 +152,7 @@ fn select_destination(ctx: Context) []const u8 {
         \\school
         \\misc
         \\work
-        \\cloned
+        \\source
         \\
     ;
     return ctx.shell.pipeline(&.{
