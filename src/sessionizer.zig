@@ -113,7 +113,7 @@ fn sessionize_rex(ctx: Context, selected_path: []const u8) !void {
     };
     if (id.len == 0) fatal("Rex returned an empty session ID\n", .{});
 
-    const arg = try ctx.arena.print("session-id={s}", .{id});
+    const arg = try ctx.arena.print("session_id={s}", .{id});
     _ = try run_checked(ctx, &.{ "rex", "do", "session.select", arg });
 }
 
