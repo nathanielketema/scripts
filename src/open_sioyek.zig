@@ -13,7 +13,7 @@ pub fn main(init: std.process.Init) !void {
     defer shell.destroy();
 
     const argv = try init.minimal.args.toSlice(arena);
-    if (argv.len < 2) fatal("{s}\n", .{usage});
+    if (argv.len < 2) std.debug.print("{s}\n", .{usage});
 
     if (std.mem.eql(u8, argv[1], "--help")) {
         std.debug.print(

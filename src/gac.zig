@@ -12,10 +12,10 @@ pub fn main(init: std.process.Init) !void {
     defer shell.destroy();
 
     var args = init.minimal.args.iterate();
-    assert(args.skip()); // Skip executable
+    const exe = args.skip();
+    assert(exe);
 
-    const arg = args.next();
-    if (arg) |cmd| {
+    if (args.next()) |cmd| {
         if (std.mem.eql(u8, cmd, "--help")) {
             std.debug.print(
                 \\{s}

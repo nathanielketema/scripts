@@ -31,8 +31,8 @@ pub fn main(init: std.process.Init) !void {
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len < 2 or argv.len > 3) {
-        std.log.err("{t}\n{s}", .{ error.InvalidArg, usage });
-        return error.InvalidArg;
+        std.debug.print("{s}\n", .{usage});
+        return;
     }
 
     if (std.mem.eql(u8, argv[1], "--help")) {

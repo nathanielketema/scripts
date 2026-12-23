@@ -34,7 +34,7 @@ pub fn main(init: std.process.Init) !void {
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len < 2) {
-        log.err("{}\n{s}", .{ error.InvalidArg, usage });
+        std.debug.print("{s}\n", .{usage});
         return;
     }
 

@@ -38,7 +38,10 @@ pub fn main(init: std.process.Init) !void {
     const exe = argv.skip();
     assert(exe);
 
-    const arg = argv.next() orelse fatal("invalid arguments\n\n{s}\n", .{usage});
+    const arg = argv.next() orelse {
+        std.debug.print("{s}\n", .{usage});
+        return;
+    };
     if (std.mem.eql(u8, arg, "--help")) {
         std.debug.print("{s}\n", .{usage});
         return;
