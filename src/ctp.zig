@@ -6,6 +6,7 @@ const mem = std.mem;
 const testing = std.testing;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const builtin = @import("builtin");
 
 const Shell = @import("./stdx.zig").Shell;
 
@@ -15,22 +16,30 @@ const usage =
     \\Usage: ctp.zig file_name ...
     \\
     \\Supported file extensions:
-    \\    - ".doc"
-    \\    - ".docx"
-    \\    - ".pptx"
-    \\    - ".pages"
-    \\    - ".md"
+    \\
+    \\- ".doc"
+    \\- ".docx"
+    \\- ".pptx"
+    \\- ".pages"
+    \\- ".md"
     \\
     \\Convert to pdf with ease :)
 ;
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
-    const shell: Shell = .init(init.io, arena);
+
+    var shell = try Shell.create(init.io, init.gpa, init.environ_map);
+    defer shell.destroy();
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len < 2) {
         log.err("{}\n{s}", .{ error.InvalidArg, usage });
+        return;
+    }
+
+    if (std.mem.eql(u8, argv[1], "--help")) {
+        std.debug.print("{s}\n", .{usage});
         return;
     }
 
@@ -63,6 +72,14 @@ pub fn main(init: std.process.Init) !void {
 
         switch (file_extension) {
             .doc, .docx, .pages => {
+                if (builtin.os.tag != .macos) fatal(arg,
+                    \\Document conversion depends on `osascript`, 
+                    \\which is only available on macos.
+                    \\
+                    \\You can still continue to convert `md` to `pdf` as it 
+                    \\only depends on `pandoc` and is platform agnostic.
+                , .{});
+
                 const script = try arena.print(
                     \\tell application "Pages"
                     \\    activate
@@ -78,9 +95,17 @@ pub fn main(init: std.process.Init) !void {
                     "-e",
                     script,
                 });
-                if (result.term.exited != 0) fatal(arg, "{s}", .{result.stderr});
+                if (!result.term.success()) fatal(arg, "{s}", .{result.stderr});
             },
             .pptx => {
+                if (builtin.os.tag != .macos) fatal(arg,
+                    \\Document conversion depends on `osascript`, 
+                    \\which is only available on macos.
+                    \\
+                    \\You can still continue to convert `md` to `pdf` as it 
+                    \\only depends on `pandoc` and is platform agnostic.
+                , .{});
+
                 const script = try arena.print(
                     \\tell application "Keynote"
                     \\    activate
@@ -96,15 +121,22 @@ pub fn main(init: std.process.Init) !void {
                     "-e",
                     script,
                 });
-                if (result.term.exited != 0) fatal(arg, "{s}", .{result.stderr});
+                if (!result.term.success()) fatal(arg, "{s}", .{result.stderr});
             },
             .md => {
-                const result = try shell.run("pandoc {s} --output {s} --pdf-engine={s}", .{
+                const result = shell.run("pandoc {s} --output {s} --pdf-engine={s}", .{
                     absolute_input_path,
                     absolute_output_path,
                     @tagName(Engine.xelatex),
-                });
-                if (result.term.exited != 0) fatal(arg, "{s}", .{result.stderr});
+                }) catch |err| switch (err) {
+                    error.FileNotFound => fatal(arg,
+                        \\unable to find `pandoc` command.
+                        \\
+                        \\Please make sure you download `pandoc` and add it to your path. 
+                    , .{}),
+                    else => return err,
+                };
+                if (!result.term.success()) fatal(arg, "{s}", .{result.stderr});
             },
         }
 

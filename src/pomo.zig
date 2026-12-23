@@ -6,11 +6,12 @@ const Allocator = std.mem.Allocator;
 const Shell = @import("./stdx.zig").Shell;
 
 const usage =
-    \\Usage: pomo [start | break] [total_minutes]
+    \\Usage: pomo <start|break> [total_minutes]
     \\
     \\Defaults:
-    \\    start: 60 mins
-    \\    break: 10 mins
+    \\
+    \\- start -> 60 mins
+    \\- break -> 10 mins
 ;
 
 const Option = enum {
@@ -23,14 +24,25 @@ const Option = enum {
 };
 
 pub fn main(init: std.process.Init) !void {
-    const io = init.io;
     const arena = init.arena.allocator();
-    const shell: Shell = .init(io, arena);
-    const argv = try init.minimal.args.toSlice(arena);
 
+    var shell = try Shell.create(init.io, init.gpa, init.environ_map);
+    defer shell.destroy();
+
+    const argv = try init.minimal.args.toSlice(arena);
     if (argv.len < 2 or argv.len > 3) {
         std.log.err("{t}\n{s}", .{ error.InvalidArg, usage });
         return error.InvalidArg;
+    }
+
+    if (std.mem.eql(u8, argv[1], "--help")) {
+        std.debug.print(
+            \\{s}
+            \\
+            \\`pomo` sets a pomodoro timer (yup that's all it does)!
+            \\
+        , .{usage});
+        return;
     }
 
     const option = Option.from_str(argv[1]) orelse {
@@ -64,7 +76,7 @@ pub fn main(init: std.process.Init) !void {
             const remaining = total - elapsed;
             const sleep_minutes = @min(interval, remaining);
 
-            try io.sleep(.fromSeconds(sleep_minutes * 60), .real);
+            try init.io.sleep(.fromSeconds(sleep_minutes * 60), .real);
             elapsed += sleep_minutes;
 
             std.log.info(
@@ -74,5 +86,16 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     std.debug.print("Pomodoro finished!\n", .{});
-    _ = try shell.run("say 'Congrats!! Pomodoro finished!'", .{});
+
+    const say = shell.run("say {s}", .{"Congrats!! Pomodoro finished!"}) catch |err| {
+        return switch (err) {
+            error.FileNotFound => std.log.warn(
+                \\unable to find `say` command.
+                \\
+                \\Cannot announce status.
+            , .{}),
+            else => err,
+        };
+    };
+    if (!say.term.success()) std.log.warn("command `say` failed\n{s}\n", .{say.stderr});
 }
