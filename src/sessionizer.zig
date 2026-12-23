@@ -38,6 +38,21 @@ const project_destinations: []const []const u8 = &.{
     "misc",
 };
 
+const usage =
+    \\usage: sessionizer [absolute_path | --help]
+    \\
+    \\Sessionizer opens a project in a `tmux` or `rex` session.
+    \\Switch to the session if it exists. Create it otherwise.
+    \\
+    \\With no arguments, use fzf to select a project.
+    \\If no project matches the query, choose a destination to either:
+    \\
+    \\- Create a directory from a project name.
+    \\- Clone a repository from a Git URL ending in `.git`.
+    \\
+    \\Example: `sessionizer ~/Desktop/`.
+;
+
 pub fn main(init: std.process.Init) !void {
     // Shell is used for all memory allocations in this script.
     //
@@ -55,9 +70,13 @@ pub fn main(init: std.process.Init) !void {
     const exe = args.skip();
     assert(exe);
 
-    const selection: ProjectSelection = if (args.next()) |arg|
-        .{ .selected = arg }
-    else search: {
+    const selection: ProjectSelection = if (args.next()) |arg| select: {
+        if (std.mem.eql(u8, arg, "--help")) {
+            std.debug.print("{s}\n", .{usage});
+            return;
+        }
+        break :select .{ .selected = arg };
+    } else search: {
         const roots = resolve_project_roots(shell, project_roots);
         assert(roots.len > 0);
         break :search fzf_select_project(shell, .{ .roots = roots });
