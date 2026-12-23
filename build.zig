@@ -12,21 +12,18 @@ pub fn build(b: *std.Build) !void {
         const file_basename = entry.name;
         const file_extension = Io.Dir.path.extension(file_basename);
 
-        if (entry.kind == .file and
-            std.mem.eql(u8, file_extension, ".zig") and
-            !std.mem.eql(u8, file_basename, "stdx.zig"))
-        {
-            const file_stem = Io.Dir.path.stem(file_basename);
+        if (entry.kind != .file) continue;
+        if (!std.mem.eql(u8, file_extension, ".zig")) continue;
+        if (std.mem.eql(u8, file_basename, "stdx.zig")) continue;
 
-            const exe = b.addExecutable(.{
-                .name = file_stem,
-                .root_module = b.createModule(.{
-                    .root_source_file = b.path(b.pathJoin(&.{ "src", file_basename })),
-                    .target = b.graph.host,
-                    .optimize = .ReleaseSmall,
-                }),
-            });
-            b.installArtifact(exe);
-        }
+        const exe = b.addExecutable(.{
+            .name = Io.Dir.path.stem(file_basename),
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(b.pathJoin(&.{ "src", file_basename })),
+                .target = b.graph.host,
+                .optimize = .ReleaseSmall,
+            }),
+        });
+        b.installArtifact(exe);
     }
 }
